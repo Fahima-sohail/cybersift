@@ -78,6 +78,14 @@ Run these commands from the repository root. The current training environment us
 
    The verbose log is saved to `reports/test_log.txt`; the case summary is saved to `reports/tables/test_cases.csv`.
 
+8. After replacing the team and live-app placeholders, build the final submission archive:
+
+   ```powershell
+   python scripts/package_submission.py
+   ```
+
+   The final packaging command checks the report, slides, and README for unfinished placeholders. Use `--draft` only for a review archive; do not submit the draft.
+
 ## Run the app
 
 ```powershell

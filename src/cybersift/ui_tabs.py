@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 import time
@@ -36,6 +35,7 @@ from cybersift.config import (
     METRICS_JSON_PATH,
     MODEL_COMPARISON_CSV_PATH,
     PRESET_LABELS,
+    PRIORITY_CRITICAL_MIN,
     PREPROCESSING_STEPS,
     RANDOM_STATE,
     REPORT_LIMITATIONS,
@@ -75,6 +75,7 @@ from cybersift.ui_components import (
     verdict_badge,
 )
 from cybersift.threat_panels import (
+    render_alert_feed,
     render_alert_log,
     render_priority_queue,
     render_targeted_services,
@@ -295,6 +296,13 @@ def _render_ground_truth(scored):
 
 def render_threat_desk(artifact, threshold, data_source, uploaded_file, demo_loader):
     """Load traffic, score it, and render the operational Threat Desk."""
+    with st.expander("What am I looking at? (30 seconds)", expanded=True):
+        st.markdown(
+            "1. Each row of data is one network connection.\n"
+            "2. The model gives each connection a risk score from 0 to 1.\n"
+            "3. The alert line in the sidebar decides which connections are flagged.\n"
+            "4. Read top to bottom: threat level, key numbers, alert groups, then verification."
+        )
     try:
         if data_source == "Demo traffic":
             input_rows = demo_loader()
@@ -336,7 +344,9 @@ def render_threat_desk(artifact, threshold, data_source, uploaded_file, demo_loa
     flagged_count = len(flagged)
     review_share = 100.0 * flagged_count / total_flows
     workload_reduced = 100.0 - review_share
-    highest_risk = float(scored["risk_score"].max())
+    high_confidence_count = int(
+        scored["risk_score"].ge(PRIORITY_CRITICAL_MIN).sum()
+    )
 
     threat_level = (
         "NORMAL"
@@ -345,24 +355,54 @@ def render_threat_desk(artifact, threshold, data_source, uploaded_file, demo_loa
         if review_share <= THREAT_ELEVATED_MAX_PCT
         else "CRITICAL"
     )
-    threat_banner(threat_level, review_share, flagged_count)
+    threat_banner(
+        threat_level,
+        review_share,
+        flagged_count,
+        demo_source=(source_key == "demo"),
+    )
 
     kpi_columns = st.columns(5, gap="small")
     cards = [
-        ("Flows scanned", f"{total_flows:,}", "total flows scored", "normal"),
+        (
+            "Flows scanned",
+            f"{total_flows:,}",
+            "rows scored from this source",
+            "normal",
+            "Number of input connections scored by the saved model.",
+        ),
         (
             "Alerts raised",
             f"{flagged_count:,}",
-            "above alert threshold",
+            "flows above the alert line",
             "threat" if flagged_count > 0 else "normal",
+            "Flows whose risk score meets or exceeds the threshold in the sidebar.",
         ),
-        ("Review load", f"{review_share:.1f}%", "needs analyst review", "normal"),
-        ("Peak risk", f"{highest_risk:.1%}", "highest risk score", "normal"),
-        ("Workload saved", f"{workload_reduced:.1f}%", "vs. full manual review", "normal"),
+        (
+            "Review load",
+            f"{review_share:.1f}%",
+            "of flows needing review",
+            "normal",
+            "The share of scored flows flagged for analyst review.",
+        ),
+        (
+            "High-confidence alerts",
+            f"{high_confidence_count:,}",
+            f"score at {PRIORITY_CRITICAL_MIN:.2f} risk or higher",
+            "normal",
+            f"Flows with a model risk score of at least {PRIORITY_CRITICAL_MIN:.2f}, independent of the sidebar threshold.",
+        ),
+        (
+            "Workload saved",
+            f"{workload_reduced:.1f}%",
+            "below the alert line",
+            "normal",
+            "Share of flows below the threshold, compared with reviewing every flow.",
+        ),
     ]
-    for column, (label, value, caption, tone) in zip(kpi_columns, cards):
+    for column, (label, value, caption, tone, help_text) in zip(kpi_columns, cards):
         with column:
-            kpi_card(label, value, caption, tone=tone)
+            kpi_card(label, value, caption, tone=tone, help=help_text)
 
     histogram_column, services_column = st.columns(2, gap="large")
     with histogram_column:
@@ -760,34 +800,57 @@ def render_inspect_flow(artifact, threshold, demo_loader):
 
 
 def _build_attack_scenario(sample_rows):
-    """Create four equal, repeatable phases from labeled demo rows."""
+    """Create two normal phases and two 30-percent attack bursts."""
     if LABEL_COL not in sample_rows.columns:
         raise ValueError("The demo sample needs a Label column for the replay.")
     labels = sample_rows[LABEL_COL].astype("string").str.strip()
-    available = [int(labels.eq(label).sum()) for _, label in LIVE_MONITOR_PHASES]
-    phase_rows = min(LIVE_MONITOR_ROWS_PER_PHASE, *available)
+    benign_rows = sample_rows.loc[labels.eq(BENIGN_LABEL)]
+    burst_labels = [label for _, label in LIVE_MONITOR_PHASES if label != BENIGN_LABEL]
+    burst_capacity = min(int(labels.eq(label).sum()) for label in burst_labels)
+    phase_rows = min(
+        LIVE_MONITOR_ROWS_PER_PHASE,
+        len(benign_rows),
+        (burst_capacity * 10) // 3,
+    )
     phase_rows = (phase_rows // LIVE_MONITOR_BATCH_SIZE) * LIVE_MONITOR_BATCH_SIZE
     if phase_rows < LIVE_MONITOR_BATCH_SIZE:
         raise ValueError(
-            "The demo sample needs at least 100 BENIGN, DDoS, and PortScan rows for the replay."
+            "The demo sample needs enough BENIGN, DDoS, and PortScan rows for mixed batches."
         )
 
     phases = []
     phase_names = []
     for index, (phase_name, label) in enumerate(LIVE_MONITOR_PHASES):
-        class_rows = sample_rows.loc[labels.eq(label)]
-        phase = class_rows.sample(
-            n=phase_rows,
-            random_state=RANDOM_STATE + index,
-            replace=False,
-        )
+        if label == BENIGN_LABEL:
+            phase = benign_rows.sample(
+                n=phase_rows,
+                random_state=RANDOM_STATE + index,
+                replace=False,
+            )
+        else:
+            attack_rows = phase_rows * 30 // 100
+            normal_rows = phase_rows - attack_rows
+            normal_part = benign_rows.sample(
+                n=normal_rows,
+                random_state=RANDOM_STATE + index * 2,
+                replace=False,
+            )
+            attack_part = sample_rows.loc[labels.eq(label)].sample(
+                n=attack_rows,
+                random_state=RANDOM_STATE + index * 2 + 1,
+                replace=False,
+            )
+            phase = pd.concat([normal_part, attack_part]).sample(
+                frac=1,
+                random_state=RANDOM_STATE + index * 3,
+            )
         phases.append(phase)
         phase_names.extend([phase_name] * phase_rows)
     return pd.concat(phases, ignore_index=True), phase_names, phase_rows
 
 
-def _live_history_figure(history):
-    """Plot the flagged share recorded for each scored batch."""
+def _live_history_figure(history, phase_rows=LIVE_MONITOR_ROWS_PER_PHASE):
+    """Plot each batch over shaded normal and burst phases."""
     figure = go.Figure(
         go.Scatter(
             x=[row["batch"] for row in history],
@@ -804,11 +867,36 @@ def _live_history_figure(history):
             hovertemplate="Batch %{x}<br>Flagged: %{y:.1f}%<extra></extra>",
         )
     )
+    batches_per_phase = phase_rows // LIVE_MONITOR_BATCH_SIZE
+    phase_specs = [
+        ("Normal", PURPLE, 0.08),
+        ("Flood burst", THREAT_RED, 0.10),
+        ("Normal", PURPLE, 0.08),
+        ("Scan burst", THREAT_RED, 0.10),
+    ]
+    for index, (name, color, opacity) in enumerate(phase_specs):
+        start = index * batches_per_phase + 0.5
+        end = (index + 1) * batches_per_phase + 0.5
+        figure.add_vrect(
+            x0=start,
+            x1=end,
+            fillcolor=color,
+            opacity=opacity,
+            line_width=0,
+            layer="below",
+            annotation_text=name,
+            annotation_position="top left",
+            annotation_font_color=THREAT_RED if "burst" in name else PURPLE_GLOW,
+        )
     figure.update_layout(
         title="Flagged traffic by batch",
         xaxis_title="Batch",
         yaxis_title="Flows flagged (%)",
         yaxis={"range": [0, 100]},
+        xaxis={
+            "range": [0.5, batches_per_phase * len(phase_specs) + 0.5],
+            "dtick": 1,
+        },
         height=330,
         showlegend=False,
     )
@@ -844,7 +932,7 @@ def _show_live_snapshot(result):
             "Track the share of each 100-flow batch that crossed the alert line.",
         )
         st.plotly_chart(
-            _live_history_figure(result["history"]),
+            _live_history_figure(result["history"], result["phase_rows"]),
             width="stretch",
             alt="Percent of replay flows flagged in each 100-flow batch",
         )
@@ -854,19 +942,7 @@ def _show_live_snapshot(result):
             "The latest flagged demo flows, with the strongest explanation for each.",
         )
         if result["alert_feed"]:
-            feed = pd.DataFrame(result["alert_feed"])
-            st.dataframe(
-                feed,
-                column_config={
-                    "risk_score": st.column_config.ProgressColumn(
-                        "Risk score", format="%.3f", min_value=0.0, max_value=1.0
-                    )
-                },
-                hide_index=True,
-                width="stretch",
-                height=330,
-                alt="Latest replay alerts with time, risk score, and reason",
-            )
+            render_alert_feed(result["alert_feed"])
         else:
             callout("info", "No flows crossed the alert line during this replay.")
 
@@ -944,7 +1020,8 @@ def _run_live_monitor(artifact, threshold, sample_rows, speed):
         range(0, len(scenario), LIVE_MONITOR_BATCH_SIZE),
         start=1,
     ):
-        batch = scenario.iloc[start : start + LIVE_MONITOR_BATCH_SIZE]
+        batch = scenario.iloc[start : start + LIVE_MONITOR_BATCH_SIZE].copy()
+        batch["flow_id"] = np.arange(start + 1, start + len(batch) + 1)
         scored, _ = score_flows(batch, artifact, threshold=threshold)
         batch_flags = scored["flagged"].to_numpy(dtype=bool)
         batch_labels = scored[LABEL_COL].astype("string").str.strip()
@@ -966,10 +1043,19 @@ def _run_live_monitor(artifact, threshold, sample_rows, speed):
             }
         )
         with status_slot.container():
-            st.caption(f"Phase: {current_phase} · Batch {batch_number} of {total_batches}")
+            st.caption(
+                f"Current phase: {current_phase} · Batch {batch_number} of {total_batches}"
+            )
+        batch_level = (
+            "NORMAL"
+            if flagged_pct < THREAT_NORMAL_MAX_PCT
+            else "ELEVATED"
+            if flagged_pct <= THREAT_ELEVATED_MAX_PCT
+            else "CRITICAL"
+        )
         with banner_slot.container():
             threat_banner(
-                "CRITICAL" if flagged_pct > 50 else "NORMAL",
+                batch_level,
                 flagged_pct,
                 batch_alerts,
             )
@@ -985,8 +1071,10 @@ def _run_live_monitor(artifact, threshold, sample_rows, speed):
                 )
                 alert_feed.append(
                     {
-                        "time": datetime.now().strftime("%H:%M:%S"),
+                        "batch": batch_number,
+                        "flow_id": int(alert["flow_id"]),
                         "risk_score": float(alert["risk_score"]),
+                        "Destination Port": alert.get("Destination Port"),
                         "reason": reason,
                     }
                 )
@@ -1014,24 +1102,13 @@ def _run_live_monitor(artifact, threshold, sample_rows, speed):
                     kpi_card(label, value, caption, tone=tone)
         with chart_slot.container():
             st.plotly_chart(
-                _live_history_figure(history),
+                _live_history_figure(history, phase_rows),
                 width="stretch",
                 alt="Percent of replay flows flagged in each 100-flow batch",
             )
         with feed_slot.container():
             if alert_feed:
-                st.dataframe(
-                    pd.DataFrame(alert_feed),
-                    column_config={
-                        "risk_score": st.column_config.ProgressColumn(
-                            "Risk score", format="%.3f", min_value=0.0, max_value=1.0
-                        )
-                    },
-                    hide_index=True,
-                    width="stretch",
-                    height=330,
-                    alt="Latest replay alerts with time, risk score, and reason",
-                )
+                render_alert_feed(alert_feed)
             else:
                 callout("info", "No flows have crossed the alert line yet.")
 
@@ -1061,7 +1138,7 @@ def render_live_monitor(artifact, threshold, demo_loader):
     """Replay a deterministic labeled scenario and show its detection results."""
     section_header(
         "Live Monitor",
-        "Watch normal demo traffic, a DDoS burst, normal traffic, and a port-scan burst.",
+        "Watch normal traffic, 30% DDoS, normal traffic, and a 30% PortScan burst.",
         help_text="This is a replay of labeled demo flows; it does not generate network traffic.",
     )
     speed = st.select_slider(
@@ -1157,6 +1234,11 @@ def _format_saved_metric(value):
     return "—" if value is None else f"{float(value):.1%}"
 
 
+def _format_saved_auc(value):
+    """Keep AUC values in decimal form so near-perfect values stay distinct."""
+    return "—" if value is None else f"{float(value):.4f}"
+
+
 def render_model_report_card():
     """Present only the saved evaluation outputs from the reports directory."""
     section_header(
@@ -1183,20 +1265,41 @@ def render_model_report_card():
         callout("warning", "Random Forest test metrics are missing from reports/metrics.json.")
     else:
         tile_columns = st.columns(4, gap="small")
-        for column, (label, key) in zip(
+        metric_tiles = [
+            (
+                "Precision",
+                "precision",
+                "When it raises an alert, it is right this often.",
+                _format_saved_metric,
+            ),
+            (
+                "Recall",
+                "recall",
+                "This share of known attacks was caught.",
+                _format_saved_metric,
+            ),
+            (
+                "F1",
+                "f1",
+                "A balance between precision and recall.",
+                _format_saved_metric,
+            ),
+            (
+                "PR-AUC",
+                "pr_auc",
+                "How well risks rank attacks above benign flows.",
+                _format_saved_auc,
+            ),
+        ]
+        for column, (label, key, meaning, formatter) in zip(
             tile_columns,
-            [
-                ("Precision", "precision"),
-                ("Recall", "recall"),
-                ("F1", "f1"),
-                ("PR-AUC", "pr_auc"),
-            ],
+            metric_tiles,
         ):
             with column:
                 kpi_card(
                     label,
-                    _format_saved_metric(random_forest.get(key)),
-                    f"Random Forest · {random_forest.get('n_flows', 0):,} test flows",
+                    formatter(random_forest.get(key)),
+                    meaning,
                 )
 
     section_header(
@@ -1228,6 +1331,27 @@ def render_model_report_card():
         if "model" not in visible_columns:
             callout("warning", "The saved model comparison has no model-name column.")
         else:
+            column_labels = {
+                "model": "Model",
+                "threshold": "Alert threshold",
+                "precision": "Precision",
+                "recall": "Recall",
+                "f1": "F1",
+                "pr_auc": "PR-AUC",
+                "roc_auc": "ROC-AUC",
+                "false_positive_rate": "False alarm rate",
+                "scoring_flows_per_second": "Flows scored per second",
+            }
+            column_formats = {
+                "threshold": "%.3f",
+                "precision": "%.3f",
+                "recall": "%.3f",
+                "f1": "%.3f",
+                "pr_auc": "%.4f",
+                "roc_auc": "%.4f",
+                "false_positive_rate": "%.3f",
+                "scoring_flows_per_second": "%.0f",
+            }
             table = comparison.loc[:, visible_columns].style.apply(
                 _highlight_random_forest,
                 axis=1,
@@ -1235,12 +1359,15 @@ def render_model_report_card():
             st.dataframe(
                 table,
                 column_config={
-                    name: st.column_config.NumberColumn(
-                        name.replace("_", " ").title(),
-                        format="%.0f" if name == "scoring_flows_per_second" else "%.3f",
-                    )
-                    for name in visible_columns
-                    if name != "model"
+                    "model": st.column_config.TextColumn("Model"),
+                    **{
+                        name: st.column_config.NumberColumn(
+                            column_labels[name],
+                            format=column_formats[name],
+                        )
+                        for name in visible_columns
+                        if name != "model"
+                    },
                 },
                 hide_index=True,
                 width="stretch",
@@ -1294,7 +1421,7 @@ def render_model_report_card():
         with metric_columns[1]:
             kpi_card(
                 "Friday PR-AUC",
-                _format_saved_metric(day_shift.get("pr_auc")),
+                _format_saved_auc(day_shift.get("pr_auc")),
                 "saved day-shift evaluation",
             )
     else:

@@ -1,9 +1,9 @@
-$ D:\python\python.EXE -m pytest -v -s tests/test_cybersift.py --junitxml=D:\AI\cybersift\reports\.pytest-results-eda09324399e425496ad90af0ab73d0a.xml
+$ D:\python\python.EXE -m pytest -v -s tests/test_cybersift.py --junitxml=D:\AI\cybersift\reports\.pytest-results-8a5f7726f1734abb82eab2a4230cee26.xml
 ============================= test session starts =============================
 platform win32 -- Python 3.13.14, pytest-9.1.1, pluggy-1.6.0 -- D:\python\python.EXE
 cachedir: .pytest_cache
 rootdir: D:\AI\cybersift
-plugins: anyio-4.16.0, cov-7.1.0, langsmith-0.9.4
+plugins: anyio-4.16.0, cov-7.1.0, langsmith-0.9.4, timeout-2.4.0
 collecting ... collected 18 items
 
 tests/test_cybersift.py::test_artifact_has_expected_feature_count PASSED
@@ -40,5 +40,5 @@ tests/test_cybersift.py::test_threshold_zero_flags_all_and_one_flags_none PASSED
 tests/test_cybersift.py::test_repeated_input_is_deterministic PASSED
 tests/test_cybersift.py::test_single_row_matches_batch_score PASSED
 
-- generated xml file: D:\AI\cybersift\reports\.pytest-results-eda09324399e425496ad90af0ab73d0a.xml -
-============================= 18 passed in 8.36s ==============================
+- generated xml file: D:\AI\cybersift\reports\.pytest-results-8a5f7726f1734abb82eab2a4230cee26.xml -
+============================= 18 passed in 27.64s =============================

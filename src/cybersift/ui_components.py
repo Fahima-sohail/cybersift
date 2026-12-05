@@ -5,7 +5,13 @@ import textwrap
 
 import streamlit as st
 
-from cybersift.config import APP_PAGE_TITLE, APP_TAGLINE, COURSE_LABEL
+from cybersift.config import (
+    APP_PAGE_TITLE,
+    APP_TAGLINE,
+    COURSE_LABEL,
+    THREAT_ELEVATED_MAX_PCT,
+    THREAT_NORMAL_MAX_PCT,
+)
 from cybersift.theme import (
     BORDER,
     FONT_BODY,
@@ -101,13 +107,22 @@ def render_system_status(artifact):
     )
 
 
-def kpi_card(label, value, caption, tone="normal"):
+def kpi_card(label, value, caption, tone="normal", help=None):
     """Show one compact KPI card in the normal or threat color treatment."""
     tone_class = "cyber-kpi-card--threat" if tone == "threat" else ""
+    help_html = ""
+    if help:
+        safe_help = html.escape(str(help), quote=True)
+        help_html = (
+            f'<span class="cyber-kpi-help" title="{safe_help}" '
+            f'aria-label="Help: {safe_help}">i</span>'
+        )
     _render_html(
         f"""
         <div class="cyber-kpi-card {tone_class}">
-          <div class="cyber-kpi-label">{html.escape(str(label))}</div>
+          <div class="cyber-kpi-label">
+            <span>{html.escape(str(label))}</span>{help_html}
+          </div>
           <div class="cyber-kpi-value">{html.escape(str(value))}</div>
           <div class="cyber-kpi-caption">{html.escape(str(caption))}</div>
         </div>
@@ -134,7 +149,7 @@ def render_footer():
     )
 
 
-def threat_banner(level, flagged_pct, flagged_count):
+def threat_banner(level, flagged_pct, flagged_count, demo_source=False):
     """Describe the current alert volume with an appropriate visual level."""
     safe_level = str(level).upper()
     if safe_level not in {"NORMAL", "ELEVATED", "CRITICAL"}:
@@ -143,6 +158,11 @@ def threat_banner(level, flagged_pct, flagged_count):
         f"{float(flagged_pct):.1f}% of traffic is flagged: "
         f"{int(flagged_count):,} flows need analyst review"
     )
+    guide = (
+        f"Normal < {THREAT_NORMAL_MAX_PCT:.0f}% flagged, "
+        f"Elevated {THREAT_NORMAL_MAX_PCT:.0f}–{THREAT_ELEVATED_MAX_PCT:.0f}%, "
+        f"Critical > {THREAT_ELEVATED_MAX_PCT:.0f}% (rule of thumb)."
+    )
     _render_html(
         f"""
         <div class="cyber-threat-banner cyber-threat-banner--{safe_level.lower()}">
@@ -150,6 +170,8 @@ def threat_banner(level, flagged_pct, flagged_count):
           <span class="cyber-threat-banner__level">{safe_level}</span>
           <span class="cyber-threat-banner__message">{html.escape(message)}</span>
         </div>
+        <div class="cyber-threat-banner__guide">{html.escape(guide)}</div>
+        {('<div class="cyber-threat-banner__note">The demo file deliberately contains many attacks, so this level is high on purpose.</div>' if demo_source else '')}
         """
     )
 

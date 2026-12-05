@@ -100,19 +100,28 @@ def _display_number(value):
     return f"{float(number):,.0f}"
 
 
-def _why_text(row, artifact, short=False):
+def _human_duration(value):
+    """Convert CIC-IDS2017 microseconds into a human-scale time unit."""
+    number = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+    if pd.isna(number) or not np.isfinite(number) or number < 0:
+        return "unknown"
+    if number < 1_000_000:
+        return f"{number / 1_000:,.2f} ms"
+    if number < 60_000_000:
+        return f"{number / 1_000_000:,.2f} s"
+    return f"{number / 60_000_000:,.2f} min"
+
+
+def _why_text(row, artifact):
     """Use the explanation module's strongest benign deviation for a flow."""
     explanations = explain_flow(row, artifact, top_k=1)
     if not explanations:
         return "No finite feature deviation is available."
-    explanation = explanations[0]
-    if short:
-        return f"{explanation['friendly_name']} {explanation['direction']}"
-    return explanation["explanation"]
+    return explanations[0]["explanation"]
 
 
-def _priority_card(rank, row, artifact):
-    """Render one scored alert with its top explanation."""
+def _priority_card(rank, row, group_size, artifact):
+    """Render a representative row for one group of similar alerts."""
     risk = float(row["risk_score"])
     if risk >= PRIORITY_CRITICAL_MIN:
         severity = "CRITICAL"
@@ -126,9 +135,10 @@ def _priority_card(rank, row, artifact):
 
     port = _display_number(row.get("Destination Port"))
     service = _service_name(row.get("Destination Port"))
-    if port != "unknown" and service.startswith("Port "):
-        service = f"Port {port}"
-    duration = _display_number(row.get("Flow Duration"))
+    service_line = (
+        service if service.startswith("Port ") else f"{service} · Port {port}"
+    )
+    duration = _human_duration(row.get("Flow Duration"))
     forward = _display_number(row.get("Total Fwd Packets"))
     backward = _display_number(row.get("Total Backward Packets"))
     flow_id = int(row["flow_id"])
@@ -149,27 +159,63 @@ def _priority_card(rank, row, artifact):
       <div class="cyber-priority-card__track">
         <div class="cyber-priority-card__fill" style="width: {bar_width:.1f}%"></div>
       </div>
-      <div class="cyber-priority-card__service">{html.escape(service)}</div>
+      <div class="cyber-priority-card__service">{html.escape(service_line)}</div>
+      <div class="cyber-priority-card__group-size">{group_size:,} similar flows</div>
       <div class="cyber-priority-card__facts">
-        Port {html.escape(port)}<br>
-        Duration {html.escape(duration)} · Packets {html.escape(forward)} out / {html.escape(backward)} back
+        Duration: {html.escape(duration)}<br>
+        Packets sent / received: {html.escape(forward)} / {html.escape(backward)}
       </div>
-      <div class="cyber-priority-card__why" title="{safe_why}">
+      <div class="cyber-priority-card__why">
         <strong>Why:</strong> {safe_why}
       </div>
       <div class="cyber-priority-card__footer">
-        Row #{flow_id}: open it in Inspect a Flow
+        Open representative flow #{flow_id} in Inspect a Flow
       </div>
     </div>
     """
     return "\n".join(line.lstrip() for line in markup.splitlines()).strip()
 
 
+def _priority_groups(flagged):
+    """Group alerts by destination, duration scale, and packet counts."""
+    grouped_rows = flagged.copy()
+    for source, target in (
+        ("Destination Port", "_group_port"),
+        ("Total Fwd Packets", "_group_forward"),
+        ("Total Backward Packets", "_group_backward"),
+    ):
+        values = pd.to_numeric(grouped_rows.get(source), errors="coerce")
+        grouped_rows[target] = values.replace([np.inf, -np.inf], np.nan)
+
+    durations = pd.to_numeric(grouped_rows.get("Flow Duration"), errors="coerce")
+    durations = durations.replace([np.inf, -np.inf], np.nan)
+    grouped_rows["_group_duration_log10"] = np.log10(
+        durations.where(durations.gt(0))
+    ).round(1)
+    keys = ["_group_port", "_group_duration_log10", "_group_forward", "_group_backward"]
+
+    groups = []
+    for _, rows in grouped_rows.groupby(keys, dropna=False, sort=False):
+        representative = rows.loc[rows["risk_score"].idxmax()]
+        groups.append(
+            {
+                "representative": representative,
+                "size": len(rows),
+                "max_risk": float(rows["risk_score"].max()),
+            }
+        )
+    return sorted(
+        groups,
+        key=lambda group: (group["max_risk"], group["size"]),
+        reverse=True,
+    )[:PRIORITY_QUEUE_SIZE]
+
+
 def render_priority_queue(flagged, artifact):
-    """Show the five highest-risk real flows with explanations."""
+    """Show the five largest, highest-risk groups of similar flows."""
     section_header(
-        "Priority queue",
-        "Start with the flows the saved model considers most suspicious.",
+        "Top alert groups",
+        "Repeated flows are grouped so the review list shows distinct patterns.",
         help_text="Flow = one conversation between two computers.",
     )
     if flagged.empty:
@@ -180,12 +226,12 @@ def render_priority_queue(flagged, artifact):
         )
         return
 
-    highest_risk = flagged.nlargest(PRIORITY_QUEUE_SIZE, "risk_score")
-    columns = st.columns(len(highest_risk), gap="small")
-    for rank, (column, (_, row)) in enumerate(zip(columns, highest_risk.iterrows()), start=1):
+    groups = _priority_groups(flagged)
+    columns = st.columns(len(groups), gap="small")
+    for rank, (column, group) in enumerate(zip(columns, groups), start=1):
         with column:
             st.markdown(
-                _priority_card(rank, row, artifact),
+                _priority_card(rank, group["representative"], group["size"], artifact),
                 unsafe_allow_html=True,
             )
 
@@ -345,52 +391,71 @@ def render_threat_map(scored, features, demo_rows):
     )
 
 
-def _terminal_line(row, artifact):
-    """Build one alert line from scored values and its explanation."""
-    risk = float(row["risk_score"])
-    flow_id = int(row["flow_id"])
-    port = _display_number(row.get("Destination Port"))
-    service = _service_name(row.get("Destination Port"))
-    reason = html.escape(_why_text(row, artifact, short=True))
-    safe_port = html.escape(port)
-    safe_service = html.escape(service)
-    return (
-        '<div class="cyber-terminal-line">'
-        f'<span class="cyber-terminal-label">[flow #</span>'
-        f'<span class="cyber-terminal-value">{flow_id}</span>'
-        '<span class="cyber-terminal-label">] </span>'
-        '<span class="cyber-terminal-alert">ALERT</span> '
-        '<span class="cyber-terminal-label">risk=</span>'
-        f'<span class="cyber-terminal-value">{risk:.2f}</span> '
-        '<span class="cyber-terminal-label">port=</span>'
-        f'<span class="cyber-terminal-value">{safe_port}/{safe_service}</span> '
-        '<span class="cyber-terminal-label">reason=</span>'
-        f'<span class="cyber-terminal-value">"{reason}"</span>'
-        '</div>'
+def _alert_feed_item(alert):
+    """Render an alert with its score bar and a wrapped plain-English reason."""
+    flow_id = int(alert.get("flow_id", 0))
+    risk = float(alert["risk_score"])
+    port = _display_number(alert.get("Destination Port"))
+    service = _service_name(alert.get("Destination Port"))
+    service_line = (
+        service if service.startswith("Port ") else f"{service} / port {port}"
+    )
+    reason = html.escape(str(alert.get("reason", "No explanation is available.")), quote=True)
+    batch = alert.get("batch")
+    batch_html = (
+        f'<span class="cyber-alert-feed__batch">batch {int(batch)}</span>'
+        if batch is not None
+        else ""
+    )
+    bar_width = min(max(risk * 100.0, 0.0), 100.0)
+    markup = f"""
+      <article class="cyber-alert-feed__item">
+        <div class="cyber-alert-feed__meta">
+          <span class="cyber-alert-feed__flow">flow #{flow_id}</span>{batch_html}
+          <span class="cyber-alert-feed__service">{html.escape(service_line)}</span>
+        </div>
+        <div class="cyber-alert-feed__risk-wrap">
+          <span class="cyber-alert-feed__risk">{risk:.3f}</span>
+          <span class="cyber-alert-feed__track"><span class="cyber-alert-feed__fill" style="display:block;width:{bar_width:.1f}%"></span></span>
+        </div>
+        <div class="cyber-alert-feed__reason"><strong>Why:</strong> {reason}</div>
+      </article>
+    """
+    return "\n".join(line.lstrip() for line in markup.splitlines()).strip()
+
+
+def render_alert_feed(alerts, empty_message="No alerts at the current threshold."):
+    """Show alert rows with readable service, risk, and explanation details."""
+    if not alerts:
+        callout("info", empty_message)
+        return
+    lines = "".join(_alert_feed_item(alert) for alert in alerts)
+    st.markdown(
+        '<div class="cyber-alert-log"><div class="cyber-alert-feed">'
+        f"{lines}</div></div>",
+        unsafe_allow_html=True,
     )
 
 
 def render_alert_log(flagged, artifact):
-    """Show the ten highest-risk alerts in a small terminal-style log."""
+    """Show the ten highest-risk alerts in a readable wrapped feed."""
     section_header(
-        "Alert log",
-        "Review the ten highest-risk alerts and the strongest reason for each.",
+        "Alert feed",
+        "Review flow IDs, score levels, services, and each full explanation.",
         help_text="Reasons use the flow explanation approximation against benign traffic.",
     )
     if flagged.empty:
-        lines = '<div class="cyber-terminal-empty">No alerts at the current threshold.</div>'
+        render_alert_feed([])
     else:
         highest = flagged.nlargest(ALERT_LOG_LIMIT, "risk_score")
-        lines = "".join(_terminal_line(row, artifact) for _, row in highest.iterrows())
-    st.markdown(
-        '<div class="cyber-alert-log">'
-        '<div class="cyber-terminal-header">'
-        '<span class="cyber-terminal-dots" aria-hidden="true"><span></span><span></span><span></span></span>'
-        '<span>PRIORITY ALERT LOG</span>'
-        '</div>'
-        f'<div class="cyber-terminal-body">{lines}'
-        '<div class="cyber-terminal-cursor">&gt; '
-        '<span class="cyber-terminal-cursor__underscore">_</span></div>'
-        '</div></div>',
-        unsafe_allow_html=True,
-    )
+        alerts = []
+        for _, row in highest.iterrows():
+            alerts.append(
+                {
+                    "flow_id": row["flow_id"],
+                    "risk_score": row["risk_score"],
+                    "Destination Port": row.get("Destination Port"),
+                    "reason": _why_text(row, artifact),
+                }
+            )
+        render_alert_feed(alerts)
