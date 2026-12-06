@@ -14,7 +14,7 @@ Audit basis: the supplied project statement and Software Category rubric, plus t
 | 8. Individual viva (10) | Cannot be established by repository files. | Team-dependent | Each member must trace one row through validation, feature ordering, imputation, forest score, threshold, and explanation. |
 | 9. Live modification (10) | The project is runnable locally and code is organized into short modules. | Team-dependent | **Manual:** rehearse a safe runtime change (threshold or an explanation label), apply it live, and explain the effect. |
 | 10. Report, code, and presentation (12) | Source tree, README, project report, and presentation deck are prepared. | Prepared; identifiers need completion | **Manual:** add group number, section, member names/roll numbers; check report/deck against final Cloud URL. |
-| 11. Technical demonstration (10) | Threat Desk, Inspect a Flow, Live Monitor, and Model Report Card support the live workflow. | Demonstrable locally; Cloud status unknown | **Manual:** rehearse with the model and demo CSV present. Each member must bring a laptop with the project running in parallel, as the rubric states. |
+| 11. Technical demonstration (10) | Threat Desk, Inspect, Live Defence, and Report Card support the live workflow. | Demonstrable locally; Cloud status unknown | **Manual:** rehearse with the model and demo CSV present. Each member must bring a laptop with the project running in parallel, as the rubric states. |
 
 ## Mandatory deliverables from the project statement
 

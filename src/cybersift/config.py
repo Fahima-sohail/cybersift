@@ -126,8 +126,8 @@ GLOSSARY_ENTRIES = [
 APP_LAYOUT = "wide"
 APP_TABS = [
     ":material/shield: Threat Desk",
+    ":material/security: Live Defence",
     ":material/search: Inspect",
-    ":material/monitoring: Live",
     ":material/assessment: Report Card",
     ":material/info: How it works",
 ]
@@ -161,15 +161,9 @@ SERVICE_CHART_TOP_PORTS = 8
 ALERT_LOG_LIMIT = 10
 INSPECT_IMPORTANT_FEATURE_COUNT = 10
 INSPECT_EXPLANATION_FEATURE_COUNT = 5
-LIVE_MONITOR_BATCH_SIZE = 100
-LIVE_MONITOR_ROWS_PER_PHASE = 400
-LIVE_MONITOR_PHASES = [
-    ("Normal", "BENIGN"),
-    ("Flood burst", "DDoS"),
-    ("Normal", "BENIGN"),
-    ("Scan burst", "PortScan"),
-]
-LIVE_MONITOR_SPEED_SECONDS = {"Slow": 0.65, "Normal": 0.25, "Fast": 0.05}
+LIVE_DEFENCE_FLOW_COUNT = 600
+LIVE_DEFENCE_PHASE_SIZE = 150
+LIVE_DEFENCE_ATTACK_LABELS = ("DDoS", "DoS Hulk", "PortScan")
 PORT_SERVICE_NAMES = {
     21: "FTP",
     22: "SSH",

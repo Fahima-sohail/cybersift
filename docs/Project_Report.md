@@ -77,11 +77,11 @@ Risk score -> selected alert threshold -> ranked flagged flows
 Analyst review, approximate feature explanation, CSV export
 ```
 
-The Streamlit application provides five views: Threat Desk, Inspect a Flow, Live Monitor, Model Report Card, and How it works. Threat Desk accepts the included labeled demo sample or a CSV upload capped at 200,000 rows, scores rows through `score_flows()`, and shows review KPIs, a risk histogram, a priority queue, flagged-flow table, targeted services, and data-quality warnings. When the input includes `Label`, the examiner may reveal ground truth for verification.
+The Streamlit application provides five views: Threat Desk, Live Defence, Inspect, Report Card, and How it works. Threat Desk accepts the included labeled demo sample or a CSV upload capped at 200,000 rows, scores rows through `score_flows()`, and shows review KPIs, a risk histogram, a priority queue, flagged-flow table, targeted services, and data-quality warnings. When the input includes `Label`, the examiner may reveal ground truth for verification.
 
 Inspect a Flow can reuse a row selected from the flagged-flow table or score an edited flow created from an actual demo preset. The explanation ranks features using Random Forest feature importance multiplied by a capped robust deviation from benign training medians, with median absolute deviation as the scale. This is an approximation for interpretation, not SHAP and not a causal explanation.
 
-Live Monitor replays deterministic batches sampled from the labeled demo data in normal, DDoS, normal, and port-scan phases. It scores the rows with the saved pipeline; it does not create or transmit network traffic. Model Report Card reads saved evaluation outputs and never retrains.
+Live Defence animates 600 deterministic flows sampled from the labeled demo data across normal, mixed flood, normal, and mixed port-scan phases. It scores the rows with the saved pipeline; it does not create or transmit network traffic. Model Report Card reads saved evaluation outputs and never retrains.
 
 ## 5. Training and evaluation method
 

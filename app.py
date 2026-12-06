@@ -21,11 +21,11 @@ from cybersift.predict import load_artifact  # noqa: E402
 from cybersift.ui_tabs import (  # noqa: E402
     render_how_it_works,
     render_inspect_flow,
-    render_live_monitor,
     render_model_report_card,
     render_sidebar,
     render_threat_desk,
 )
+from cybersift.live_defence import render_live_defence  # noqa: E402
 from cybersift.theme import inject_css  # noqa: E402
 from cybersift.ui_components import render_footer, render_hero  # noqa: E402
 
@@ -84,10 +84,10 @@ def main():
         )
 
     with tabs[1]:
-        render_inspect_flow(artifact, threshold, get_demo_sample)
+        render_live_defence(artifact, threshold, get_demo_sample)
 
     with tabs[2]:
-        render_live_monitor(artifact, threshold, get_demo_sample)
+        render_inspect_flow(artifact, threshold, get_demo_sample)
 
     with tabs[3]:
         render_model_report_card()

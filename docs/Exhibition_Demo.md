@@ -5,7 +5,7 @@
 1. Start `streamlit run app.py` or open the verified Community Cloud URL.
 2. Confirm the sidebar says **Demo traffic**, the model is ready, and the demo sample loads.
 3. Leave the alert threshold at the saved default (about 0.505) for the first run.
-4. Keep the priority queue, Inspect a Flow, Live Monitor, and Model Report Card ready in separate tabs or browser views.
+4. Keep the priority queue, Inspect, Live Defence, and Report Card ready in separate tabs or browser views.
 
 ## Two-minute script
 
@@ -23,7 +23,7 @@ Open **All flagged flows**, select a row, then open **Inspect a Flow**. Show the
 
 ### 4. Replay a scenario
 
-Open **Live Monitor** and press **Run attack scenario**. Point out the normal, DDoS, normal, and port-scan phases, the batch alert counter, and the final caught/missed summary. State that this replays labeled sample rows; it does not send network traffic.
+Open **Live Defence** and let the animation autoplay. Point out how ordinary flows pass through the shield, flagged flows fall into quarantine, and missed attacks keep a red outline. Name the normal, mixed flood, normal, and mixed port-scan phases. State that this replays labeled sample rows; it does not send network traffic.
 
 ### 5. End with the honest evaluation
 

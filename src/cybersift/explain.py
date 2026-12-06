@@ -46,12 +46,14 @@ def explain_flow(row, artifact, top_k=5):
     for feature in artifact.get("features", []):
         if feature not in row_values:
             continue
-        value = pd.to_numeric(pd.Series([row_values[feature]]), errors="coerce").iloc[0]
+        try:
+            value = float(row_values[feature])
+        except (TypeError, ValueError):
+            continue
         median = medians.get(feature)
         mad = mads.get(feature)
         if (
-            pd.isna(value)
-            or not np.isfinite(value)
+            not np.isfinite(value)
             or median is None
             or pd.isna(median)
             or not np.isfinite(float(median))
