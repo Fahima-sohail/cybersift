@@ -91,8 +91,21 @@ _CSS_TEMPLATE = r"""
   border-right: 1px solid var(--cyber-border);
 }
 
-[data-testid="stHeader"],
-[data-testid="stToolbar"],
+[data-testid="stHeader"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-testid="stSidebarCollapseButton"] {
+  visibility: visible !important;
+}
+
+[data-testid="stSidebarCollapseButton"] button {
+  color: var(--cyber-purple-glow);
+}
+
+[data-testid="stMainMenu"],
+[data-testid="stDeployButton"],
 [data-testid="stFooter"] {
   visibility: hidden;
   height: 0;

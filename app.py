@@ -43,7 +43,11 @@ def get_demo_sample():
 
 
 def main():
-    st.set_page_config(page_title=APP_PAGE_TITLE, layout=APP_LAYOUT)
+    st.set_page_config(
+        page_title=APP_PAGE_TITLE,
+        layout=APP_LAYOUT,
+        initial_sidebar_state="expanded",
+    )
     inject_css()
 
     if not RF_MODEL_PATH.is_file():
